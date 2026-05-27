@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.pytest_cache/
+
+# Scan output that ends up next to the skill during local testing
+bumblebee-*.ndjson
+bumblebee-*.log
+bumblebee-*.report.md
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
