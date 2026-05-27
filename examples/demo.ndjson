@@ -1,0 +1,10 @@
+{"record_type":"package","ecosystem":"npm","name":"lodash","version":"4.17.21","root_kind":"home","confidence":"high","source_path":"/Users/demo/project-a/package-lock.json","profile":"baseline"}
+{"record_type":"package","ecosystem":"npm","name":"react","version":"18.2.0","root_kind":"home","confidence":"high","source_path":"/Users/demo/project-a/package-lock.json","profile":"baseline"}
+{"record_type":"package","ecosystem":"pypi","name":"requests","version":"2.31.0","root_kind":"home","confidence":"medium","source_path":"/Users/demo/.local/lib/python3.11/site-packages/requests-2.31.0.dist-info/METADATA","profile":"baseline"}
+{"record_type":"package","ecosystem":"go","name":"github.com/spf13/cobra","version":"v1.8.0","root_kind":"home","confidence":"high","source_path":"/Users/demo/code/cli-tool/go.sum","profile":"baseline"}
+{"record_type":"package","ecosystem":"rubygems","name":"rails","version":"7.1.2","root_kind":"home","confidence":"high","source_path":"/Users/demo/code/web-app/Gemfile.lock","profile":"baseline"}
+{"record_type":"package","ecosystem":"editor-extension","name":"ms-python.python","version":"2024.0.1","root_kind":"home","confidence":"high","source_path":"/Users/demo/.vscode/extensions/ms-python.python-2024.0.1/package.json","profile":"baseline"}
+{"record_type":"package","ecosystem":"mcp","name":"claude-desktop","version":"1.0.0","root_kind":"home","confidence":"medium","source_path":"/Users/demo/Library/Application Support/Claude/claude_desktop_config.json","profile":"baseline"}
+{"record_type":"finding","ecosystem":"npm","package":"compromised-fake-pkg","version":"1.2.3","severity":"critical","catalog_id":"demo-advisory-2026-0001","catalog_name":"Demo: simulated compromised release for skill verification","source_path":"/Users/demo/project-a/package-lock.json","confidence":"high","root_kind":"home"}
+{"record_type":"diagnostic","level":"warning","message":"unreadable path skipped","path":"/Users/demo/restricted"}
+{"record_type":"scan_summary","profile":"baseline","duration_ms":2845,"started_at":"2026-05-27T13:00:00Z","ended_at":"2026-05-27T13:00:03Z","counts":{"package":7,"finding":1,"diagnostic":1}}

@@ -6,6 +6,25 @@ When an advisory names a compromised npm, PyPI, Go, RubyGems, or Composer packag
 
 > Bumblebee itself is the real work; this repo is a ~150-line `SKILL.md` plus a small NDJSON-to-Markdown report helper. All scan logic, output formats, and exposure-catalog semantics belong to the upstream project.
 
+## About Bumblebee
+
+Bumblebee is an internal tool that Perplexity uses to protect the developer machines behind Perplexity, Comet, and Computer; they [open-sourced it on 2026-05-22](https://www.perplexity.ai/hub/blog/introducing-bumblebee) so other security teams can build on the same layer.
+
+**Why it exists.** SBOM and vulnerability scanners cover repositories and build artifacts. Endpoint-inventory tools cover installed applications. Bumblebee fills a different gap: when a fresh supply-chain advisory drops, security responders need to know *which developer laptops have a specific package, version, extension, or MCP config right now* — and they need that answer fast and without making the situation worse.
+
+**Read-only by design.** This is the part most security teams care about: many recent supply-chain worms spread through `postinstall` hooks. A scanner that calls `npm` to check for exposure has already triggered the very attack it's looking for. Bumblebee avoids that entirely:
+
+- Never executes install scripts or lifecycle hooks.
+- Never invokes package managers (`npm`, `pnpm`, `bun`, `pip`, …).
+- Reads only metadata (lockfiles, manifests, installed-package metadata) — never source files.
+- Not an EDR — does no process or network monitoring.
+
+**What it covers.** Where most OSS tools cover one or two of these, Bumblebee covers all four in one pass: language package managers (npm, pnpm, Yarn, Bun, PyPI, Go modules, RubyGems, Composer), MCP host configs (Claude Desktop, Cursor, Cline, Gemini CLI, …), editor extensions (VS Code family — VS Code, Cursor, Windsurf, VSCodium), and browser extensions (Chromium family + Firefox).
+
+**Three scan profiles.** `baseline` for routine inventory across standard developer locations, `project` for targeted scans of specific workspaces, `deep` for broad incident-response scans paired with an exposure catalog.
+
+This skill is the Claude-facing thin wrapper: it turns "scan my machine for compromised npm packages" into the right `bumblebee` invocation, then renders the NDJSON output as a Markdown report.
+
 ## What it does
 
 1. Verifies Go ≥ 1.25 is on the PATH (provides install hints if not — does not install Go automatically).
@@ -97,14 +116,66 @@ Ready-made catalogs for recent supply-chain campaigns live in [`threat_intel/`](
 - Never run `bumblebee` with `sudo` — it's meant to inspect the current user's developer environment, not the whole system.
 - The skill respects DSGVO data-minimization: no telemetry, no third-party services, no remote calls beyond Bumblebee's own (which itself is read-only).
 
+## Verify the claims
+
+This skill makes a few specific claims that you (or any reviewer evaluating it for inclusion in a directory) can check without trusting me:
+
+**1. The skill is small and inspectable.** No bundled binaries, no obfuscation:
+
+```bash
+git clone https://github.com/mycelos-ai/bumblebee-skill.git
+cd bumblebee-skill
+wc -l SKILL.md scripts/render_report.py     # ~150 + ~250 lines, that's it
+file scripts/render_report.py               # ASCII text, Python 3
+```
+
+**2. The report helper has no external dependencies.** Run it in a fresh Python 3 against the bundled demo NDJSON — no `pip install` should be needed:
+
+```bash
+python3 scripts/render_report.py examples/demo.ndjson /tmp/demo.report.md
+cat /tmp/demo.report.md
+```
+
+You should see a Markdown report with a critical finding, an inventory table, and a scan summary — built entirely from Python's standard library.
+
+**3. Bumblebee itself is read-only.** That's a property of the upstream CLI, not this skill, but it's easy to verify:
+
+```bash
+go install github.com/perplexityai/bumblebee/cmd/bumblebee@latest
+bumblebee selftest                          # uses embedded fixtures, makes no network calls
+bumblebee scan --profile baseline > /tmp/inv.ndjson
+```
+
+Then audit the upstream source — read-only behavior is documented and enforced at `internal/scanner/` in [perplexityai/bumblebee](https://github.com/perplexityai/bumblebee). On macOS, `sudo dtruss -f bumblebee scan ...` will show you only `read`, `openat`, `fstat`, `getdirentries` syscalls — no `execve` of package managers.
+
+**4. The skill installs Bumblebee via the official `go install` path only.** Search the SKILL.md:
+
+```bash
+grep -nE 'go install|curl|wget|sudo' SKILL.md
+```
+
+You should see exactly one `go install` invocation (`go install github.com/perplexityai/bumblebee/cmd/bumblebee@latest` — the official upstream command), zero `curl | bash` or `wget` patterns, and the only `sudo` mentions are (a) Linux-distro install hints for Go that the *user* runs manually, plus (b) an explicit guardrail telling Claude never to run `bumblebee` itself with elevated privileges. The skill does no privilege escalation on its own.
+
+**5. The skill produces only local files.** No telemetry, no remote calls beyond what `bumblebee` itself does (which is none — see point 3). Search:
+
+```bash
+grep -nEi 'http[s]?:|post |upload|telemetry|analytics' SKILL.md scripts/render_report.py
+```
+
+Every match should be either a documentation link (`https://github.com/perplexityai/bumblebee`, `https://go.dev/dl/`) or a prose warning ("do not upload outputs to third-party services without consent"). No HTTP clients, no analytics SDKs, no upload calls in code.
+
 ## Repo layout
 
 ```
 .
-├── SKILL.md            # the skill itself — frontmatter + workflow instructions
+├── SKILL.md                   # the skill itself — frontmatter + workflow instructions
 ├── scripts/
-│   └── render_report.py  # NDJSON → Markdown report, stdlib-only Python 3
-├── LICENSE             # MIT for this wrapper repo
+│   └── render_report.py       # NDJSON → Markdown report, stdlib-only Python 3
+├── examples/
+│   └── demo.ndjson            # tiny fixture for verifying render_report.py
+├── tools/
+│   └── publish-skill.sh       # automate PRs to public skill directories (optional)
+├── LICENSE                    # MIT for this wrapper repo
 └── README.md
 ```
 
