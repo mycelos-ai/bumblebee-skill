@@ -80,10 +80,11 @@ def group_by_kind(records: list[dict[str, Any]]) -> dict[str, list[dict[str, Any
 def render_findings(findings: list[dict[str, Any]]) -> str:
     """Findings are the most important section — render them first.
 
-    Each finding is expected to carry at least the matched package's
-    identity plus the catalog entry that matched. Bumblebee's exact field
-    names may evolve; we look up by a small set of likely keys and fall
-    back to a JSON dump if nothing matches.
+    Each finding carries the matched package's identity (Bumblebee uses
+    `normalized_name` / `source_file` per docs/state-model.md) plus
+    catalog metadata. We look up by the canonical Bumblebee names first
+    and keep a small set of fallbacks so the helper still works against
+    older schemas or hand-rolled fixtures.
     """
     if not findings:
         return "## Findings\n\nNo exposure-catalog matches.\n"
@@ -93,7 +94,7 @@ def render_findings(findings: list[dict[str, Any]]) -> str:
         findings,
         key=lambda f: (
             severity_rank(_get(f, "severity", "catalog_severity")),
-            _get(f, "name", "package", "package_name") or "",
+            _get(f, "normalized_name", "package", "name", "package_name") or "",
         ),
     )
 
@@ -103,21 +104,33 @@ def render_findings(findings: list[dict[str, Any]]) -> str:
         catalog_id = _get(finding, "catalog_id", "advisory_id", "id") or "—"
         catalog_name = _get(finding, "catalog_name", "advisory", "name") or ""
         ecosystem = _get(finding, "ecosystem") or "?"
-        pkg = _get(finding, "package", "name", "package_name") or "?"
+        pkg = _get(finding, "normalized_name", "package", "name", "package_name") or "?"
         version = _get(finding, "version", "matched_version") or "?"
-        source_path = _get(finding, "source_path", "evidence_path", "path") or ""
+        # Bumblebee emits `source_file` (and often a `project_path`);
+        # legacy / demo records may use `source_path`. Render both when
+        # available — responders need that traceability.
+        source_file = _get(finding, "source_file", "source_path", "evidence_path", "path") or ""
+        project_path = _get(finding, "project_path") or ""
+        finding_type = _get(finding, "finding_type") or ""
 
         out.append(f"### [{severity.upper()}] {pkg}@{version} ({ecosystem})")
         out.append("")
         out.append(f"- Catalog entry: `{catalog_id}`" + (f" — {catalog_name}" if catalog_name else ""))
-        if source_path:
-            out.append(f"- Source: `{source_path}`")
+        if finding_type:
+            out.append(f"- Finding type: {finding_type}")
+        if source_file:
+            out.append(f"- Source file: `{source_file}`")
+        if project_path and project_path != source_file:
+            out.append(f"- Project path: `{project_path}`")
         confidence = _get(finding, "confidence")
         if confidence:
             out.append(f"- Confidence: {confidence}")
         root_kind = _get(finding, "root_kind")
         if root_kind:
             out.append(f"- Root kind: {root_kind}")
+        evidence = _get(finding, "evidence")
+        if evidence and isinstance(evidence, (str, int, float)):
+            out.append(f"- Evidence: {evidence}")
         out.append("")
     return "\n".join(out)
 
@@ -171,24 +184,90 @@ def render_inventory(packages: list[dict[str, Any]]) -> str:
 
 
 def render_summary(summary_records: list[dict[str, Any]]) -> str:
+    """Render scan_summary record(s).
+
+    Bumblebee's real scan_summary (per docs/state-model.md) is flat —
+    `scan_time`, `end_time`, `status`, `package_records_emitted`,
+    `findings_emitted`, `diagnostics_count`, `roots`, plus HTTP-sink
+    counters when applicable. We render those canonical fields first
+    and still fall back to the older `counts`/`totals` shape for
+    backwards compatibility with hand-rolled fixtures.
+    """
     if not summary_records:
         return "## Scan summary\n\n_No `scan_summary` record found — the run may not have completed cleanly._\n"
 
-    # If multiple summaries exist (multi-root deep scan), render each.
+    # Bumblebee canonical scan_summary fields (per docs/state-model.md).
+    # Order matters: identity → status → timing → counts → delivery → versioning.
+    canonical_fields = (
+        "endpoint_id",
+        "profile",
+        "run_id",
+        "status",
+        "scan_time",
+        "end_time",
+        "timed_out",
+        "package_records_emitted",
+        "package_records_suppressed",
+        "findings_emitted",
+        "diagnostics_count",
+        "http_batches_attempted",
+        "http_batches_succeeded",
+        "http_batches_failed",
+        "http_last_status",
+        "scanner_version",
+        "schema_version",
+    )
+
     out = ["## Scan summary", ""]
     for idx, rec in enumerate(summary_records, start=1):
         if len(summary_records) > 1:
             out.append(f"### Summary {idx}")
             out.append("")
-        for key in ("profile", "root", "root_kind", "duration_ms", "duration", "started_at", "ended_at"):
-            if key in rec:
+
+        status = rec.get("status")
+        if status and status != "complete":
+            out.append(f"> **Status `{status}`** — this run is not a trustworthy complete snapshot. Treat as raw evidence only.")
+            out.append("")
+
+        # Canonical fields
+        for key in canonical_fields:
+            if key in rec and rec[key] not in (None, ""):
                 out.append(f"- **{key}**: `{rec[key]}`")
-        # Counts can live under different keys depending on the version.
+
+        # Roots can be a list of objects; render compactly.
+        roots = rec.get("roots")
+        if roots:
+            if isinstance(roots, list):
+                out.append(f"- **roots**: {len(roots)} root(s) scanned")
+                for r in roots[:20]:
+                    if isinstance(r, dict):
+                        # Common shape: {kind, path}
+                        kind = r.get("kind") or r.get("root_kind") or "?"
+                        path = r.get("path") or r.get("root") or "?"
+                        out.append(f"  - `{kind}`: `{path}`")
+                    else:
+                        out.append(f"  - `{r}`")
+                if len(roots) > 20:
+                    out.append(f"  - _… {len(roots) - 20} more truncated_")
+            else:
+                out.append(f"- **roots**: `{roots}`")
+
+        # Legacy / fixture shape: nested counts dict
         counts = rec.get("counts") or rec.get("totals") or {}
         if counts:
-            out.append("- **counts**:")
+            out.append("- **counts** (legacy):")
             for k, v in counts.items():
                 out.append(f"  - {k}: {v}")
+
+        # Surface any remaining fields we didn't recognize so the helper
+        # never silently drops data when the schema gains new keys.
+        rendered = set(canonical_fields) | {"roots", "counts", "totals", "record_type", "type", "record_id"}
+        extras = {k: v for k, v in rec.items() if k not in rendered and v not in (None, "", [], {})}
+        if extras:
+            out.append("- **other fields**:")
+            for k, v in extras.items():
+                out.append(f"  - {k}: `{v}`")
+
         out.append("")
     return "\n".join(out)
 
