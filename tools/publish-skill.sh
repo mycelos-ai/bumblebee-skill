@@ -68,7 +68,10 @@ preflight() {
 # --------------------------------------------------------------------------- #
 
 # Fork the upstream repo (idempotent) and clone the user's fork into $target.
-# Sets up `upstream` remote pointing at the original repo.
+# Sets up `upstream` remote pointing at the original repo, and locally pins
+# the git credential helper to the currently active gh account so that
+# `git push` uses the same identity as `gh` (important when the user has
+# multiple GitHub accounts cached in the macOS Keychain).
 fork_clone() {
   local upstream="$1" target="$2"
   local repo_name; repo_name=$(basename "$upstream")
@@ -86,6 +89,17 @@ fork_clone() {
     cd "$target"
     git remote add upstream "https://github.com/$upstream.git" 2>/dev/null || \
       git remote set-url upstream "https://github.com/$upstream.git"
+
+    # Pin authentication for this clone to the active gh account. Without
+    # this, a stale macOS Keychain entry for github.com (e.g. from a second
+    # account) can take over the push and yield 403.
+    # Scoped --local so it only affects this scratch clone, not global git.
+    git config --local --unset-all credential.helper 2>/dev/null || true
+    git config --local credential.helper '!gh auth git-credential'
+    # Also pin the username so the helper doesn't fall back to whoever
+    # macOS Keychain volunteers first.
+    git config --local credential.https://github.com.username "$me"
+
     log "fetching upstream"
     git fetch upstream --quiet
     git config user.email "$GIT_USER_EMAIL"
